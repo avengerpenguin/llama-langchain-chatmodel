@@ -16,8 +16,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.LATEST_PYTHON_VERSION }}
+          cache: pip
       - run: |
-          python -m pip install pre-commit pytest
+          python -m pip install -e ".[dev]"
           pre-commit run -a
 
   test:
