@@ -24,7 +24,7 @@ jobs:
       - name: Cache portable llama-cpp-python wheel (Linux)
         if: matrix.os == 'ubuntu-latest'
         id: cache-llama
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/llama-wheels
           key: llama-cpp-${{ runner.os }}-py${{ matrix.python-version }}-v2-${{ hashFiles('pyproject.toml') }}
@@ -70,7 +70,7 @@ jobs:
       - name: Cache portable llama-cpp-python wheel (Linux)
         if: matrix.os == 'ubuntu-latest'
         id: cache-llama
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/llama-wheels
           key: llama-cpp-${{ runner.os }}-py${{ matrix.python-version }}-v2-${{ hashFiles('pyproject.toml') }}
