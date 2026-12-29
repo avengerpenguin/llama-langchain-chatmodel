@@ -26,7 +26,6 @@ jobs:
           cache: pip
 
       - name: Cache portable llama-cpp-python wheel (Linux)
-        if: matrix.os == 'ubuntu-latest'
         id: cache-llama
         uses: actions/cache@v4
         with:
@@ -34,7 +33,6 @@ jobs:
           key: llama-cpp-${{ runner.os }}-py${{ matrix.python-version }}-v2-${{ hashFiles('pyproject.toml') }}
 
       - name: Build & install portable llama-cpp-python (Linux)
-        if: matrix.os == 'ubuntu-latest'
         env:
           CMAKE_ARGS: "-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_AVX512=OFF"
           FORCE_CMAKE: "1"
