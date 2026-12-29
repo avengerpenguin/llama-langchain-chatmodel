@@ -27,6 +27,9 @@ dev = [
     "testcontainers",
 ]
 
+[tool.release]
+major = 0
+
 [tool.pytest]
 addopts = [
     "--pikachu",
