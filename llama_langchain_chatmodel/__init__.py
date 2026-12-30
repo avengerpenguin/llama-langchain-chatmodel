@@ -22,7 +22,8 @@ from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResu
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
-from llama_cpp import Llama
+from llama_cpp import Llama, LlamaGrammar
+from llama_cpp.llama_grammar import json_schema_to_gbnf
 from pydantic import Field
 
 _TOOL_CALL_PATTERN = re.compile(r"<tool_call>(.*?)</tool_call>", re.DOTALL)
@@ -189,10 +190,7 @@ class LlamaChatModel(BaseChatModel):
             if tool_choice is True or tool_choice in ("any", "required"):
                 if not formatted_tools:
                     raise ValueError("A forced tool choice requires at least one tool")
-                tool_choice = {
-                    "type": "function",
-                    "function": {"name": formatted_tools[0]["function"]["name"]},
-                }
+                tool_choice = "required"
             elif tool_choice is False:
                 tool_choice = "none"
             if isinstance(tool_choice, str) and tool_choice not in (
@@ -307,9 +305,16 @@ class LlamaChatModel(BaseChatModel):
                 if isinstance(tool.get("function"), dict)
             ]
             instruction = (
-                f"You must call one of these tools: {', '.join(names)}. "
+                f"You must call at least one of these tools: {', '.join(names)}. "
                 "Do not answer in natural language; return a tool call with valid "
-                "arguments."
+                "arguments. Return one or more calls in this format:\n"
+                '<tool_call>{"name": "tool_name", "arguments": {}}</tool_call>\n'
+                "Choose the appropriate tool name and fill in its arguments "
+                "according to its schema. When multiple calls are requested, "
+                "return a separate block for every requested call, for example:\n"
+                '<tool_call>{"name": "tool_a", "arguments": {}}</tool_call>\n'
+                '<tool_call>{"name": "tool_b", "arguments": {}}</tool_call>\n'
+                "Include all requested calls before finishing."
             )
 
         formatted = [dict(message) for message in messages]
@@ -320,6 +325,53 @@ class LlamaChatModel(BaseChatModel):
         else:
             formatted.insert(0, {"role": "system", "content": instruction})
         return formatted
+
+    @staticmethod
+    def _required_tool_grammar(tools: list[dict[str, Any]]) -> LlamaGrammar:
+        def relocate_refs(value: Any, prefix: str) -> Any:
+            if isinstance(value, dict):
+                return {
+                    key: prefix + item[1:]
+                    if key == "$ref" and isinstance(item, str) and item.startswith("#")
+                    else relocate_refs(item, prefix)
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [relocate_refs(item, prefix) for item in value]
+            return value
+
+        definitions = {}
+        alternatives = []
+        for index, tool in enumerate(tools):
+            function = tool["function"]
+            definition = f"arguments-{index}"
+            reference = f"#/$defs/{definition}"
+            definitions[definition] = relocate_refs(
+                function.get("parameters", {"type": "object"}), reference
+            )
+            alternatives.append(
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {"const": function["name"]},
+                        "arguments": {"$ref": reference},
+                    },
+                    "required": ["name", "arguments"],
+                    "additionalProperties": False,
+                }
+            )
+        grammar = json_schema_to_gbnf(
+            json.dumps({"$defs": definitions, "oneOf": alternatives})
+        )
+        grammar = re.sub(
+            r"^root ::= (.+)$",
+            r'root ::= tool-space ("<tool_call>" tool-space '
+            r'(\1) tool-space "</tool_call>" tool-space)+',
+            grammar,
+            flags=re.MULTILINE,
+        )
+        grammar += "\n" + r"tool-space ::= [ \t\n\r]*"
+        return LlamaGrammar.from_string(grammar)
 
     @staticmethod
     def _make_tool_call(name: Any, arguments: Any) -> ToolCall:
@@ -400,6 +452,8 @@ class LlamaChatModel(BaseChatModel):
             "stop": stop,
         }
         call_kwargs.update(kwargs)
+        if kwargs.get("tool_choice") == "required" and kwargs.get("tools"):
+            call_kwargs["grammar"] = self._required_tool_grammar(kwargs["tools"])
 
         with self.inference_lock:
             response = self.llm.create_chat_completion(**call_kwargs)
@@ -458,6 +512,8 @@ class LlamaChatModel(BaseChatModel):
         }
         call_kwargs.update(kwargs)
         call_kwargs["stream"] = True
+        if kwargs.get("tool_choice") == "required" and kwargs.get("tools"):
+            call_kwargs["grammar"] = self._required_tool_grammar(kwargs["tools"])
 
         tool_call_start = "<tool_call>"
         pending_text = ""
