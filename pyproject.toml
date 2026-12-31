@@ -27,6 +27,8 @@ dev = [
     "testcontainers",
 ]
 
+[tool.setuptools_scm]
+
 [tool.release]
 major = 0
 
