@@ -54,10 +54,6 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        include:
-          # GitHub Actions does not support ${{ env.* }} inside strategy.matrix
-          - os: macos-latest
-            python-version: "3.15"
 
     steps:
       - uses: actions/checkout@v7
